@@ -44,3 +44,18 @@ jobs:
       - name: Publicar en GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verificar que la app publicada cargue
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in {1..6}; do
+            google-chrome --headless --no-sandbox --disable-gpu --virtual-time-budget=10000 \
+              --dump-dom "${PAGE_URL}?version=${GITHUB_SHA}" > /tmp/taller.html 2>/dev/null || true
+            if grep -q 'id="nueva-reparacion"' /tmp/taller.html && grep -q 'id="reparaciones"' /tmp/taller.html; then
+              echo "React renderizó el formulario y la lista en producción."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::La página publicada no renderizó la aplicación."
+          exit 1
