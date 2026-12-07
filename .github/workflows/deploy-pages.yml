@@ -1,0 +1,61 @@
+name: Compilar y publicar Taller de Celulares
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: |
+          test -s dist/index.html
+          grep -q '/Taller-Celulares/assets/' dist/index.html
+          test -n "$(find dist/assets -name '*.js' -print -quit)"
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Verificar que la app publicada cargue
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in {1..6}; do
+            google-chrome --headless --no-sandbox --disable-gpu --virtual-time-budget=10000 \
+              --dump-dom "${PAGE_URL}?version=${GITHUB_SHA}" > /tmp/taller.html 2>/dev/null || true
+            if grep -q 'id="nueva-reparacion"' /tmp/taller.html && grep -q 'id="reparaciones"' /tmp/taller.html; then
+              echo "React renderizó el formulario y la lista en producción."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::La página publicada no renderizó la aplicación."
+          exit 1
